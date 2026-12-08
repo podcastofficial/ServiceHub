@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if request.auth.uid == uid
+        && request.resource.data.role in ['CUSTOMER', 'PROVIDER'];
+    }
+
+    // DEV: koi bhi signed-in user categories likh sakta hai (seed button ke liye).
+    // Production me ise admin-only karo.
+    match /categories/{id} {
+      allow read: if true;
+      allow write: if signedIn();
+    }
+
+    match /providers/{uid} {
+      allow read: if signedIn();
+      allow create, update: if request.auth.uid == uid;
+      // customer sirf rating fields update kar sakta hai (production me Cloud Function use karo)
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount']);
+    }
+
+    match /services/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.providerId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.providerId == request.auth.uid;
+    }
+
+    match /bookings/{id} {
+      allow read: if signedIn()
+        && (resource.data.customerId == request.auth.uid || resource.data.providerId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
+      allow update: if signedIn()
+        && (resource.data.customerId == request.auth.uid || resource.data.providerId == request.auth.uid);
+    }
+
+    match /reviews/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid;
+    }
+  }
+}
